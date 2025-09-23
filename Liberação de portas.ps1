@@ -1,5 +1,5 @@
 ﻿# Definir IP do servidor Veeam
-$VeeamServer = "<IP_DO_SERVIDOR_VEEAM>"
+$VeeamServer = "<IP_DO_SERVIDOR>"
 
 # Abrir portas de instalação remota (RPC, SMB, NetBIOS)
 New-NetFirewallRule -DisplayName "Veeam RPC (135)" -Direction Inbound -Protocol TCP -LocalPort 135 -RemoteAddress $VeeamServer -Action Allow
@@ -13,3 +13,4 @@ New-NetFirewallRule -DisplayName "Veeam Agent Control (10006)" -Direction Inboun
 
 # Abrir faixa de portas para tráfego de dados de backup (2500–5000)
 New-NetFirewallRule -DisplayName "Veeam Backup Data Ports" -Direction Inbound -Protocol TCP -LocalPort 2500-5000 -RemoteAddress $VeeamServer -Action Allow
+
