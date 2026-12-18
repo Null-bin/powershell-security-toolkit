@@ -1,75 +1,62 @@
-# 🛡️ Golden Image Hardening Scripts (Windows)
+# 🛡️ PowerShell Security Toolkit (Windows)
 
-Este pacote contém **scripts PowerShell** para criação de uma **Golden Image Windows** endurecida (CIS Baseline / Microsoft Security Baseline).  
-O objetivo é padronizar uma imagem inicial segura para servidores ou estações de trabalho, reduzindo a superfície de ataque.
+[![ci](https://github.com/Null-bin/powershell-security-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/Null-bin/powershell-security-toolkit/actions/workflows/ci.yml)
+![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?logo=powershell&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
----
+Scripts autorais para **hardening de Golden Image**, **resposta a incidentes** e **auditoria de Active Directory** em ambientes Windows.
 
-## 📦 Scripts incluídos
+## 📦 Estrutura
 
-| Script | Função |
-|--------|--------|
-| **01-Remove-UnnecessaryServices.ps1** | Desabilita serviços desnecessários e reduz superfície de ataque. |
-| **02-Apply-SecurityPolicies.ps1** | Aplica políticas de senha, bloqueio de conta e auditoria conforme recomendações CIS. |
-| **03-Enable-Logging.ps1** | Habilita logging avançado e prepara instalação do Sysmon com configuração segura. |
-| **04-Set-Firewall.ps1** | Reforça o firewall do Windows (bloqueio inbound por padrão e regras ajustadas). |
-| **05-Disable-LegacyProtocols.ps1** | Desativa protocolos legados (SMB1, NTLMv1) e exige NLA no RDP. |
+| Pasta | Script | Função |
+|---|---|---|
+| `golden-image/` | `01-Remove-UnnecessaryServices.ps1` | Desabilita serviços desnecessários (suporta `-WhatIf`) |
+| | `02-Set-SecurityPolicies.ps1` | Senha (14+ caracteres, complexidade, bloqueio) e **Advanced Audit Policy** sem subcategorias ruidosas |
+| | `03-Enable-Logging.ps1` | **Sysmon** (com validação da assinatura Authenticode), linha de comando no 4688, Script Block/Module Logging e logs maiores |
+| | `04-Set-Firewall.ps1` | Entrada bloqueada por padrão, logging, RDP/WinRM **só a partir das redes de gerenciamento** |
+| | `05-Disable-LegacyProtocols.ps1` | SMBv1 desligado e assinatura SMB obrigatória, só NTLMv2, LLMNR/WPAD desligados, NLA no RDP, TLS 1.0/1.1 desligados |
+| `incident-response/` | `Invoke-IRQuickCheck.ps1` | **Triagem pós-incidente** (somente leitura): brute force, admin shares, sticky keys/IFEO hijack, acesso ao SAM, limpeza de logs, deleção de shadow copies, ransomware, serviços e tarefas criados → CSVs + resumo |
+| | `Enable-IRAuditPolicy.ps1` | Liga a auditoria mínima que a triagem precisa em hosts sem baseline |
+| `active-directory/` | `Invoke-ADAuditReport.ps1` | Relatório HTML de eventos críticos dos DCs: usuários, grupos, computadores, mudanças no diretório e LDAP sem assinatura (2889) |
+| `infra/` | `Get-DiskUsage.ps1` | Uso de disco local ou remoto, com alerta por limite e export CSV |
+| | `Allow-ICMPFromHost.ps1` | Libera ping apenas para hosts de monitoração |
+| | `Allow-VeeamAgentPorts.ps1` | Libera as portas do agente Veeam apenas para o servidor de backup |
 
----
+## ▶️ Golden Image
 
-## ▶️ Como usar
+Em uma VM limpa e atualizada, abra o PowerShell **como administrador**:
 
-1. **Preparar a VM**  
-   - Instale o Windows “limpo” (Server ou Client).  
-   - Atualize o sistema (Windows Update).  
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\golden-image\01-Remove-UnnecessaryServices.ps1 -WhatIf   # revise antes
+.\golden-image\01-Remove-UnnecessaryServices.ps1
+.\golden-image\02-Set-SecurityPolicies.ps1
+.\golden-image\03-Enable-Logging.ps1 -SysmonConfigPath .\sysmonconfig.xml
+.\golden-image\04-Set-Firewall.ps1 -ManagementSubnets 10.10.0.0/24
+.\golden-image\05-Disable-LegacyProtocols.ps1
+Restart-Computer
+```
 
-2. **Executar os scripts**  
-   - Abra o PowerShell **como Administrador**.  
-   - Execute cada script **nessa ordem**:
-     ```powershell
-     Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-     .\01-Remove-UnnecessaryServices.ps1
-     .\02-Apply-SecurityPolicies.ps1
-     .\03-Enable-Logging.ps1
-     .\04-Set-Firewall.ps1
-     .\05-Disable-LegacyProtocols.ps1
-     ```
-   - Reinicie se necessário.
+Valide com `auditpol /get /category:*`, `Get-NetFirewallProfile` e `Get-SmbServerConfiguration`. Depois generalize com `sysprep`.
 
-3. **Validar hardening**  
-   - Revise logs no Event Viewer.  
-   - Confira Sysmon instalado com `sysmonconfig.xml` personalizado.  
-   - Teste conectividade e permissões de acordo com seu ambiente.
+> Para a configuração do Sysmon, use uma base mantida pela comunidade, como [SwiftOnSecurity/sysmon-config](https://github.com/SwiftOnSecurity/sysmon-config) ou [olafhartong/sysmon-modular](https://github.com/olafhartong/sysmon-modular).
 
-4. **Capturar a Golden Image**  
-   - Após validar, rode o `sysprep` ou capture o template no Hyper-V, VMware ou Azure.  
-   - Use esta imagem como base para novas VMs.
+## 🚨 Resposta a incidentes
 
----
+```powershell
+.\incident-response\Invoke-IRQuickCheck.ps1 -Hours 72 -OutDir E:\IR\HOST01
+```
 
-## 🔒 Notas de Segurança
+O script não altera o host. Grave a saída em mídia externa ou share de evidências e preserve a cadeia de custódia.
 
-- Ajuste a lista de serviços a desabilitar conforme suas necessidades (ex.: se usar SNMP, não desabilite).
-- Substitua a configuração do Sysmon (`sysmonconfig.xml`) por uma adequada ao seu ambiente.
-- Combine com **GPOs** ou **Microsoft Security Compliance Toolkit** para reforço adicional.
-- Em ambientes Azure, complemente com **Defender for Endpoint** e **Intune Security Baselines**.
+## 📚 Scripts de auditoria do Microsoft 365
 
----
+Os relatórios de auditoria do M365/Entra ID que eu uso no dia a dia (admin activity, DLP, PIM, mailbox, SharePoint e Teams) são do excelente projeto **[admindroid-community/powershell-scripts](https://github.com/admindroid-community/powershell-scripts)** (o365reports.com). Use-os direto da fonte original, que é mantida e atualizada pelos autores.
 
-## 📝 Benefícios
+## ⚠️ Aviso
 
-- Redução de superfície de ataque.
-- Configuração consistente e auditável.
-- Acelera o provisionamento seguro de servidores e estações.
+Teste em homologação antes de aplicar em produção. Hardening pode quebrar aplicações legadas, como SMBv1, NTLMv1 e TLS 1.0.
 
----
+## Licença
 
-## 📚 Referências
-
-- [CIS Benchmarks – Microsoft Windows](https://www.cisecurity.org/benchmark/microsoft_windows)
-- [Microsoft Security Baselines](https://learn.microsoft.com/windows/security/threat-protection/windows-security-baselines)
-- [Sysmon – Sysinternals](https://learn.microsoft.com/sysinternals/downloads/sysmon)
-
----
-
-Scripts fornecidos como exemplo, sem garantias. Adapte conforme seu ambiente.
+[MIT](LICENSE)
